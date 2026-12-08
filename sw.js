@@ -1,6 +1,6 @@
 // Service worker del Calendario de horas.
 // Si cambias algo de la app, sube el número de VERSION para que los móviles renueven la copia guardada.
-const VERSION = 'v1';
+const VERSION = 'v2';
 const CACHE = 'calendario-horas-' + VERSION;
 const ARCHIVOS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 

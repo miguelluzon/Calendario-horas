@@ -54,6 +54,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 dialog h2{margin:0 0 12px;font:700 20px/1.2 "Barlow Semi Condensed",system-ui,sans-serif}
 input[type=text],textarea{width:100%;font:600 28px "Barlow Semi Condensed",system-ui,sans-serif;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
 textarea{font:400 13px/1.3 ui-monospace,Consolas,monospace;height:140px}
+textarea#hPaste{height:96px;font:400 14px/1.35 "Barlow",system-ui,sans-serif}
+input[type=file]{display:none}
 .chips{display:flex;gap:6px;margin:10px 0;flex-wrap:wrap}
 .chip{padding:8px 14px;border-radius:999px;border:1px solid var(--line);background:var(--bg);font-weight:600}
 .row{display:flex;gap:8px;margin-top:12px}
@@ -140,7 +142,11 @@ input[type=date]{flex:1;min-width:0;font:600 16px "Barlow",system-ui,sans-serif;
   <div id="hList"></div>
   <p class="msg">Añade los festivos de un año cuando se publiquen (por ejemplo los de 2028). También puedes quitar cualquiera con la ×.</p>
   <div class="row" style="margin:8px 0 6px"><input type="date" id="hDate" aria-label="Fecha del festivo"><input type="text" id="hName" maxlength="40" placeholder="Nombre (opcional)" aria-label="Nombre del festivo" style="flex:1.4;min-width:0;width:auto;font-size:16px;padding:8px"></div>
-  <div class="row"><button class="btn" id="hClose">Cerrar</button><button class="btn main" id="hAdd">Añadir festivo</button></div>
+  <div class="row"><button class="btn main" id="hAdd">Añadir festivo</button></div>
+  <p class="msg">O pega la lista de un año entero, un festivo por línea. Vale, por ejemplo: «2028-01-01 Año Nuevo», «06/01/2028 Epifanía» o «1 de enero de 2028 Año Nuevo». Sin año se usa el año que estás viendo.</p>
+  <textarea id="hPaste" aria-label="Lista de festivos para añadir" placeholder="2028-01-01 Año Nuevo&#10;06/01/2028 Epifanía del Señor&#10;14/08/2028 Fiesta local de Leganés"></textarea>
+  <p class="msg" id="hMsg"></p>
+  <div class="row"><button class="btn" id="hClose">Cerrar</button><button class="btn main" id="hImport">Añadir lista</button></div>
 </dialog>
 
 <dialog id="cdlg">
@@ -153,7 +159,17 @@ input[type=date]{flex:1;min-width:0;font:600 16px "Barlow",system-ui,sans-serif;
 
 <dialog id="bdlg">
   <h2>Copia de seguridad</h2>
-  <p class="msg">Copia este texto y guárdalo donde quieras. Para restaurar, pégalo aquí y pulsa Restaurar.</p>
+  <p class="msg">Descarga un archivo con todos tus datos y guárdalo donde quieras. Para restaurar, elige ese archivo o pega aquí el texto de una copia.</p>
+  <div class="row">
+    <button class="btn main" id="bDown">Descargar copia (.json)</button>
+    <button class="btn" id="bFileBtn">Elegir archivo…</button>
+    <input type="file" id="bFile" accept=".json,.txt,application/json,text/plain" aria-label="Archivo de copia para restaurar">
+  </div>
+  <p class="msg">Exportar para Excel el mes o el año que estás viendo:</p>
+  <div class="row">
+    <button class="btn" id="bCsvMes">CSV del mes</button>
+    <button class="btn" id="bCsvAno">CSV del año</button>
+  </div>
   <textarea id="bTxt" aria-label="Datos de la copia"></textarea>
   <p class="msg" id="bMsg"></p>
   <div class="row">
@@ -414,6 +430,31 @@ $('rClose').onclick=function(){$('rdlg').close();};
 $('rTbl').onclick=function(ev){var b=ev.target.closest('[data-m]');if(!b)return;vy=ry;vm=+b.getAttribute('data-m');$('rdlg').close();render();};
 
 var hy=0;
+function parseHolList(text,defYear){
+  var items={},bad=0;
+  var meses={enero:1,ene:1,febrero:2,feb:2,marzo:3,mar:3,abril:4,abr:4,mayo:5,may:5,junio:6,jun:6,julio:7,jul:7,agosto:8,ago:8,septiembre:9,setiembre:9,sep:9,sept:9,octubre:10,oct:10,noviembre:11,nov:11,diciembre:12,dic:12};
+  function add(y,m,d,name){
+    if(y<100)y+=2000;
+    if(!(y>=1900&&y<=2200&&m>=1&&m<=12&&d>=1&&d<=31))return false;
+    var t=new Date(Date.UTC(y,m-1,d));
+    if(t.getUTCFullYear()!==y||t.getUTCMonth()!==m-1||t.getUTCDate()!==d)return false;
+    name=String(name||'').replace(/^[-–—:;,\t ]+/,'').trim().slice(0,40);
+    items[y+'-'+pad(m)+'-'+pad(d)]=name||'Festivo';
+    return true;
+  }
+  String(text||'').split(/\r?\n/).forEach(function(line){
+    var s=line.trim(),m;
+    if(!s)return;
+    if(m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:\s*[-–—:;,\t]\s*|\s+)?(.*)$/)){if(!add(+m[1],+m[2],+m[3],m[4]))bad++;return;}
+    if(m=s.match(/^(\d{1,2})[\/.\-](\d{1,2})(?:[\/.\-](\d{2,4}))?(?:\s*[-–—:;,\t]\s*|\s+)?(.*)$/)){if(!add(m[3]?+m[3]:defYear,+m[2],+m[1],m[4]))bad++;return;}
+    if(m=s.match(/^(\d{1,2})\s+(?:de\s+)?([a-záéíóúñ]+)(?:\s+(?:de\s+)?(\d{4}))?(?:\s*[-–—:;,\t]\s*|\s+)?(.*)$/i)){
+      var mes=meses[m[2].toLowerCase().replace(/[áéíóú]/g,function(c){return {á:'a',é:'e',í:'i',ó:'o',ú:'u'}[c];})];
+      if(mes&&add(m[3]?+m[3]:defYear,mes,+m[1],m[4]))return;
+    }
+    bad++;
+  });
+  return {items:items,bad:bad};
+}
 function drawHol(){
   $('hYear').textContent=hy;
   var ks=Object.keys(HOL).filter(function(k){return k.indexOf(hy+'-')===0;}).sort();
@@ -422,7 +463,7 @@ function drawHol(){
     return '<div class="r"><span>'+DIAS[dw].slice(0,3)+' '+(+p[2])+' '+MESES[p[1]-1].slice(0,3)+' · '+esc(HOL[k])+'</span><button class="cx" data-x="'+k+'" aria-label="Quitar festivo">×</button></div>';
   }).join(''):'<p class="msg">No hay festivos cargados en '+hy+'. Añádelos abajo.</p>';
 }
-$('hl').onclick=function(){hy=vy;drawHol();$('hDate').value='';$('hName').value='';$('hdlg').showModal();};
+$('hl').onclick=function(){hy=vy;drawHol();$('hDate').value='';$('hName').value='';$('hMsg').textContent='';$('hdlg').showModal();};
 $('hPrev').onclick=function(){hy--;drawHol();};
 $('hNext').onclick=function(){hy++;drawHol();};
 $('hClose').onclick=function(){$('hdlg').close();render();};
@@ -430,6 +471,15 @@ $('hAdd').onclick=function(){
   var d=$('hDate').value;if(!/^\d{4}-\d{2}-\d{2}$/.test(d))return;
   holx[d]=$('hName').value.trim().slice(0,40)||'Festivo';saveHol();applyHol();
   hy=+d.slice(0,4);drawHol();$('hDate').value='';$('hName').value='';
+};
+$('hImport').onclick=function(){
+  var r=parseHolList($('hPaste').value,hy),ks=Object.keys(r.items);
+  if(!ks.length){$('hMsg').textContent='No se ha reconocido ningún festivo. Revisa el formato de las líneas.';return;}
+  ks.forEach(function(k){holx[k]=r.items[k];});
+  saveHol();applyHol();
+  hy=+ks[0].slice(0,4);drawHol();render();
+  $('hMsg').textContent='Añadidos '+ks.length+(ks.length===1?' festivo.':' festivos.')+(r.bad?' '+r.bad+(r.bad===1?' línea no reconocida.':' líneas no reconocidas.'):'');
+  if(!r.bad)$('hPaste').value='';
 };
 $('hList').onclick=function(ev){
   var x=ev.target.closest('[data-x]');if(!x)return;
@@ -465,25 +515,99 @@ $('cNext').onclick=function(){cm++;if(cm>11){cm=0;cy++;}drawCopy();};
 $('cCancel').onclick=function(){$('cdlg').close();};
 $('cOk').onclick=function(){for(var k in cs){if(cmode==='vac'){vac[k]=1;delete data[k];delete txt[k];}else{data[k]=cv;delete vac[k];if(ct)txt[k]=ct;else delete txt[k];}}save();saveTxt();saveVac();$('cdlg').close();render();};
 
-$('bk').onclick=function(){$('bTxt').value=JSON.stringify({d:data,p:presets,t:txt,v:vac,f:done,x:holx});$('bMsg').textContent='';$('bdlg').showModal();};
-$('bClose').onclick=function(){$('bdlg').close();};
-$('bRest').onclick=function(){
-  try{
-    var o=JSON.parse($('bTxt').value),clean={},c=0,np=null,nt={},nv={},nf={},nx=null;
-    if(o&&o.d&&typeof o.d==='object'){np=Array.isArray(o.p)?o.p:[];nt=o.t&&typeof o.t==='object'?o.t:{};nv=o.v&&typeof o.v==='object'?o.v:{};nf=o.f&&typeof o.f==='object'?o.f:{};nx=o.x&&typeof o.x==='object'?o.x:null;o=o.d;}
-    for(var k in o){
-      var v=o[k];
-      if(/^\d{4}-\d{2}-\d{2}$/.test(k)&&typeof v==='number'&&isFinite(v)&&v>0&&v<=24){clean[k]=v;c++;}
+function backupObj(){return {d:data,p:presets,t:txt,v:vac,f:done,x:holx};}
+function download(name,content,type){
+  var a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([content],{type:type}));
+  a.download=name;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(function(){URL.revokeObjectURL(a.href);},4000);
+}
+function csvCell(v){v=String(v==null?'':v);return /[";\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;}
+function csvFor(year,month){
+  var rows=[['Fecha','Día','Horas','Horario','Vacaciones','Festivo']],total=0,days=0,vacd=0;
+  var m0=month==null?0:month,m1=month==null?11:month;
+  for(var m=m0;m<=m1;m++){
+    var n=new Date(year,m+1,0).getDate();
+    for(var d=1;d<=n;d++){
+      var k=key(year,m,d),h=data[k]>0?data[k]:0,dow=(new Date(Date.UTC(year,m,d)).getUTCDay()+6)%7;
+      if(h>0){total+=h;days++;}
+      if(vac[k])vacd++;
+      rows.push([k,DIAS[dow],h>0?fmt(h):'',txt[k]||'',vac[k]?'Sí':'',HOL[k]||'']);
     }
-    txt={};for(var tk in nt){if(clean[tk]&&typeof nt[tk]==='string'&&OKP.test(nt[tk]))txt[tk]=nt[tk];}saveTxt();
-    vac={};for(var vk in nv){if(/^\d{4}-\d{2}-\d{2}$/.test(vk)&&!clean[vk])vac[vk]=1;}
-    done={};for(var fk in nf){if(/^\d{4}-\d{2}$/.test(fk))done[fk]=nf[fk]===0?0:1;}
-    saveVac();saveDone();
-    if(nx){holx={};for(var xk in nx){if(/^\d{4}-\d{2}-\d{2}$/.test(xk)&&(nx[xk]===null||typeof nx[xk]==='string'))holx[xk]=nx[xk]===null?null:String(nx[xk]).slice(0,40);}saveHol();applyHol();}
-    data=clean;save();render();
-    if(np){presets=np.filter(function(p){return typeof p==='string'&&OKP.test(p);}).slice(0,12);savePresets();drawChips();}
-    $('bMsg').textContent='Restaurados '+c+' días.';
-  }catch(e){$('bMsg').textContent='El texto no es una copia válida.';}
+  }
+  rows.push([]);
+  rows.push(['Total horas',fmt(total)]);
+  rows.push(['Días trabajados',days]);
+  rows.push(['Días de vacaciones',vacd]);
+  return '\ufeff'+rows.map(function(r){return r.map(csvCell).join(';');}).join('\r\n');
+}
+function validKey(k){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(k))return false;
+  var p=k.split('-'),t=new Date(Date.UTC(+p[0],p[1]-1,+p[2]));
+  return t.getUTCFullYear()===+p[0]&&t.getUTCMonth()===p[1]-1&&t.getUTCDate()===+p[2];
+}
+function parseBackup(text){
+  var o;
+  try{o=JSON.parse(text);}catch(e){return null;}
+  if(!o||typeof o!=='object'||Array.isArray(o))return null;
+  var clean={},c=0,np=null,nt={},nv={},nf={},nx=null;
+  if(o.d&&typeof o.d==='object'){np=Array.isArray(o.p)?o.p:[];nt=o.t&&typeof o.t==='object'?o.t:{};nv=o.v&&typeof o.v==='object'?o.v:{};nf=o.f&&typeof o.f==='object'?o.f:{};nx=o.x&&typeof o.x==='object'?o.x:null;o=o.d;}
+  for(var k in o){
+    var v=o[k];
+    if(validKey(k)&&typeof v==='number'&&isFinite(v)&&v>0&&v<=24){clean[k]=v;c++;}
+  }
+  var ntxt={};for(var tk in nt){if(clean[tk]&&typeof nt[tk]==='string'&&OKP.test(nt[tk]))ntxt[tk]=nt[tk];}
+  var nvac={};for(var vk in nv){if(validKey(vk)&&!clean[vk])nvac[vk]=1;}
+  var ndone={};for(var fk in nf){if(/^\d{4}-\d{2}$/.test(fk))ndone[fk]=nf[fk]===0?0:1;}
+  var nholx=null;
+  if(nx){nholx={};for(var xk in nx){if(validKey(xk)&&(nx[xk]===null||typeof nx[xk]==='string'))nholx[xk]=nx[xk]===null?null:String(nx[xk]).slice(0,40);}}
+  var npresets=np?np.filter(function(p){return typeof p==='string'&&OKP.test(p);}).slice(0,12):null;
+  return {data:clean,count:c,txt:ntxt,vac:nvac,done:ndone,holx:nholx,presets:npresets};
+}
+var bPending=null;
+function bReset(msg){bPending=null;$('bRest').textContent='Restaurar';if(msg!==undefined)$('bMsg').textContent=msg;}
+$('bk').onclick=function(){$('bTxt').value=JSON.stringify(backupObj());$('bFile').value='';bReset('');$('bdlg').showModal();};
+$('bClose').onclick=function(){$('bdlg').close();};
+$('bDown').onclick=function(){
+  var t=new Date(),name='calendario-horas-copia-'+key(t.getFullYear(),t.getMonth(),t.getDate())+'.json';
+  download(name,JSON.stringify(backupObj(),null,2),'application/json');
+  $('bMsg').textContent='Copia descargada: '+name;
+};
+$('bCsvMes').onclick=function(){
+  var name='calendario-horas-'+vy+'-'+pad(vm+1)+'.csv';
+  download(name,csvFor(vy,vm),'text/csv;charset=utf-8');
+  $('bMsg').textContent='CSV descargado: '+name;
+};
+$('bCsvAno').onclick=function(){
+  var name='calendario-horas-'+vy+'.csv';
+  download(name,csvFor(vy,null),'text/csv;charset=utf-8');
+  $('bMsg').textContent='CSV descargado: '+name;
+};
+$('bFileBtn').onclick=function(){$('bFile').click();};
+$('bFile').onchange=function(){
+  var f=this.files&&this.files[0];if(!f)return;
+  var r=new FileReader();
+  r.onload=function(){$('bTxt').value=String(r.result||'');bReset('Archivo «'+f.name+'» cargado. Pulsa Restaurar y confirma para sustituir tus datos.');};
+  r.onerror=function(){bReset('No se ha podido leer el archivo.');};
+  r.readAsText(f);
+};
+$('bTxt').oninput=function(){if(bPending)bReset('');};
+$('bRest').onclick=function(){
+  if(!bPending){
+    var parsed=parseBackup($('bTxt').value);
+    if(!parsed){$('bMsg').textContent='El texto no es una copia válida.';return;}
+    bPending=parsed;
+    var cur=Object.keys(data).filter(function(k){return data[k]>0;}).length;
+    $('bMsg').textContent='La copia trae '+parsed.count+(parsed.count===1?' día':' días')+' con horas y sustituirá tus '+cur+(cur===1?' día':' días')+' actuales, además de vacaciones, festivos y horarios frecuentes. Pulsa «Sí, restaurar» para confirmar; no se puede deshacer.';
+    $('bRest').textContent='Sí, restaurar';
+    return;
+  }
+  var r=bPending;
+  data=r.data;txt=r.txt;vac=r.vac;done=r.done;
+  if(r.holx){holx=r.holx;saveHol();applyHol();}
+  if(r.presets){presets=r.presets;savePresets();drawChips();}
+  save();saveTxt();saveVac();saveDone();render();
+  bReset('Restaurados '+r.count+(r.count===1?' día.':' días.'));
 };
 try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();}catch(e){}
 render();
