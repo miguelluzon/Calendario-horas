@@ -1,8 +1,8 @@
 // Service worker del Calendario de horas.
 // Si cambias algo de la app, sube el número de VERSION para que los móviles renueven la copia guardada.
-const VERSION = 'v2';
+const VERSION = 'v3';
 const CACHE = 'calendario-horas-' + VERSION;
-const ARCHIVOS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
+const ARCHIVOS = ['./', './index.html', './manifest.json', './icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ARCHIVOS)).then(() => self.skipWaiting()));
